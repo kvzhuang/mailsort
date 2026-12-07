@@ -1,0 +1,17 @@
+[Unit]
+Description=mailsort - Gmail auto-sorting (SaneBox-like)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/mailsort
+ExecStart=/usr/bin/python3 -I %h/mailsort/mailsort.py daemon
+Restart=always
+RestartSec=60
+Environment=PYTHONUNBUFFERED=1
+# 一般使用者權限即可；限制記憶體，避免影響小主機上的其他服務
+MemoryMax=200M
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,18 @@
+# 機密：Gmail 應用程式密碼
+.env
+.env.*
+!.env.example
+
+# 個人資料：聯絡人、寄件者規則、信件主旨、處理紀錄
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+
+# 個人設定（可能含你的信箱、網域、關鍵字）→ 請從 config.example.toml 複製
+config.toml
+
+# Python
+__pycache__/
+*.pyc

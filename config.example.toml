@@ -1,0 +1,43 @@
+# mailsort 設定檔範本：複製成 config.toml 再修改（config.toml 不會進 git）
+#   cp config.example.toml config.toml
+# 改完不用重啟也行：每一輪都會重新讀取這個檔案。
+
+# "dry-run" = 試跑：只分析、不動任何信，結果寫進摘要給你看
+# "live"    = 正式：真的把信移到對應的標籤（只加標籤、移出收件匣，不刪除）
+mode = "dry-run"
+
+# 幾秒檢查一次收件匣的新信（建議不要低於 60，避免碰到 Gmail 的頻率限制）
+poll_seconds = 60
+
+# 幾秒掃描一次 @Later/@News/@BlackHole，學習你手動丟進去的信（比較重，不用太頻繁）
+learn_label_seconds = 600
+
+# 第一次啟動時，往回處理幾天內、還在收件匣的信（之後只處理新進來的信）
+# 試跑時設長一點，摘要才看得到足夠的例子；正式啟用時這個值不影響已處理過的信
+first_run_days = 7
+
+# 每日摘要的時間（台北時間，24 小時制），傳到 Telegram
+digest_time = "08:00"
+
+# 判斷不了的信放哪裡："inbox"（保守，預設）或 "later"（積極，類似 SaneBox）
+default_verdict = "inbox"
+
+# 分類標籤裡的未讀信，收到超過幾小時就自動標成已讀（每小時檢查一次；拿掉或設 0 = 不處理）
+# 可用的鍵：later、news、blackhole
+[auto_read]
+news = 24
+
+[labels]
+later = "@Later"
+news = "@News"
+blackhole = "@BlackHole"
+
+# 一定要留在收件匣的（優先權最高，不會被任何規則或學習覆蓋）
+[always_inbox]
+senders = []          # 例如 ["boss@company.com"]
+domains = []          # 例如 ["company.com", "gov.tw"]
+subject_keywords = [] # 例如 ["發票", "訂單", "驗證碼", "OTP", "invoice"]
+
+[telegram]
+# 沿用 Telegram bot 的設定（BOT_TOKEN、ALLOWED_USER_ID），不用另外存一份
+env_file = "~/my-claude-telegram-bot/.env"
