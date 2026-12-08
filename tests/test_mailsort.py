@@ -254,6 +254,14 @@ db.set("label_scan_at", (ms.now() - ms.dt.timedelta(seconds=601)).isoformat())
 s.cycle()
 check("時間到就掃描標籤並學到", db.rule("newsletter@weekly.example") == "news")
 
+# 關閉每日摘要：digest_time 留空就不傳；手動 digest（force）仍可用
+s.cfg["digest_time"] = ""
+db.set("digest_date", "")
+before = len(sent)
+check("digest_time 留空不傳摘要", s.maybe_digest() is False and len(sent) == before)
+check("關閉時手動 digest 仍可傳", s.maybe_digest(force=True) is True and len(sent) == before + 1)
+s.cfg["digest_time"] = "00:00"
+
 # 自動標已讀：@News 裡超過 24 小時未讀 → 已讀；未滿 24 小時、或在別的標籤的不動
 s.cfg["auto_read"] = {"news": 24}
 gm.add(40, "a@n.example", "舊電子報", labels=("@News",)); gm.msgs[40]["age"] = 30

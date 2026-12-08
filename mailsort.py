@@ -599,7 +599,9 @@ class Sorter:
         return text[:4000] + ("\n…（太長截斷）" if len(text) > 4000 else "")
 
     def maybe_digest(self, force=False):
-        hh, mm = (int(x) for x in self.cfg["digest_time"].split(":"))
+        if not force and not (self.cfg.get("digest_time") or "").strip():
+            return False                      # digest_time 留空 = 不傳每日摘要
+        hh, mm = (int(x) for x in (self.cfg.get("digest_time") or "08:00").split(":"))
         t = now()
         today = t.date().isoformat()
         if not force and (self.db.get("digest_date") == today or (t.hour, t.minute) < (hh, mm)):

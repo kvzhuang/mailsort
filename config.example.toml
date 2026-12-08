@@ -16,7 +16,7 @@ learn_label_seconds = 600
 # 試跑時設長一點，摘要才看得到足夠的例子；正式啟用時這個值不影響已處理過的信
 first_run_days = 7
 
-# 每日摘要的時間（台北時間，24 小時制），傳到 Telegram
+# 每日摘要的時間（台北時間，24 小時制），傳到 Telegram；留空 "" = 不傳
 digest_time = "08:00"
 
 # 判斷不了的信放哪裡："inbox"（保守，預設）或 "later"（積極，類似 SaneBox）
