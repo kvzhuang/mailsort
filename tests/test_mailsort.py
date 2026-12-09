@@ -88,6 +88,11 @@ for subj in ("行動銀行 APP 登入成功通知", "網路銀行登入通知", 
              "Confirm your login to the VPN Unlimited", "Your Apple Account information has been updated",
              "個人 Microsoft 帳戶密碼重設"):
     check(f"保護：{subj}", v(msg("noreply@x.example", subj, "List-Unsubscribe: <x>\r\n"))[0] == "inbox")
+for subj in ("你的魔法登入連結已經準備好了！", "Your magic link to sign in", "[GitHub] A new public key was added to your account",
+             "[GitHub] A new SSH key was added", "已新增一把安全金鑰"):
+    check(f"保護（12/9 補）：{subj}", v(msg("noreply@x.example", subj, "List-Unsubscribe: <x>\r\n"))[0] == "inbox")
+check("不保護：應用程式存取權限更新（使用者手動丟 @Later）",
+      v(msg("noreply@x.example", "應用程式對你帳戶的存取權限已更新", "List-Unsubscribe: <x>\r\n"))[0] == "news")
 for subj in ("商品出貨通知", "PChome 24h購物 - 購物心得大募集", "我們已收到你的訂單"):
     check(f"不誤保護：{subj}", v(msg("noreply@x.example", subj, "List-Unsubscribe: <x>\r\n"))[0] == "news")
 check("英文 security alert 也保護", v(msg("no-reply@accounts.example", "Security alert for your account"))[0] == "inbox")

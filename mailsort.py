@@ -54,7 +54,8 @@ AUTOMATED_RE = re.compile(
 KEEP_SUBJECT_RE = re.compile(
     r"驗證碼|認證碼|確認碼|動態密碼|一次性密碼|\bOTP\b|\bverif(y|ying|ication)\b|驗證您|驗證你|"
     r"security code|confirmation code|passcode|通行密鑰|passkey|"
-    r"安全性快訊|安全警示|security alert|登入.{0,6}(通知|成功|提醒|警示)|新的登入|"
+    r"安全性快訊|安全警示|security alert|登入.{0,6}(通知|成功|提醒|警示|連結)|新的登入|"
+    r"magic link|sign[- ]?in link|(public|ssh|gpg|deploy) key (was )?added|新增.{0,6}金鑰|"
     r"\bsign[- ]?in\b|\blog[- ]?in\b|"
     r"重設密碼|密碼重設|密碼.{0,4}(變更|修改)|password|"
     r"account information has been|帳戶資訊.{0,6}(變更|更新)|2-step|two-factor|2FA", re.I)
