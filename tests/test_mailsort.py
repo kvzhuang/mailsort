@@ -150,7 +150,11 @@ class FakeGmail:
 
     def fetch(self, uids, headers=True):
         return [{"uid": u, "msgid": self.msgs[u]["msgid"], "labels": sorted(self.msgs[u]["labels"]),
-                 "flags": [], "body": self.msgs[u]["hdr"] if headers else b""} for u in uids]
+                 "flags": ["\\Seen"] if self.msgs[u].get("seen") else [],
+                 "body": self.msgs[u]["hdr"] if headers else b""} for u in uids]
+
+    def seen_newer_than(self, hours):
+        return [u for u in self.search() if self.msgs[u].get("seen") and self.msgs[u].get("age", 0) < hours]
 
     def messages(self, uids):
         return [ms.Msg(r["uid"], r["msgid"], r["labels"], r["flags"], ms.parse_headers(r["body"]))
@@ -258,6 +262,48 @@ check("節流期間仍偵測「拖回收件匣」", db.rule("promo@mall.example"
 db.set("label_scan_at", (ms.now() - ms.dt.timedelta(seconds=601)).isoformat())
 s.cycle()
 check("時間到就掃描標籤並學到", db.rule("newsletter@weekly.example") == "news")
+
+# 寄件者自動已讀計數：同一寄件者累積 3 次「沒讀、被逾時標已讀」→ 新信送達就標已讀，分類照舊
+s.cfg["auto_read"] = {"news": 24, "later": 24}
+s.cfg["auto_read_sender_threshold"] = 3
+spam = "deals@mall.example"
+for i, uid in enumerate((50, 51, 52)):
+    gm.add(uid, spam, f"特價 {i}", labels=("@News",)); gm.msgs[uid]["age"] = 30
+    db.set("auto_read_at", "")
+    s.auto_read()
+    check(f"第 {i + 1} 次逾時標已讀 → 計數 {i + 1}", db.autoread_count(spam) == i + 1, db.autoread_count(spam))
+check("逾時標已讀的信有記錄是「我們標的」", db.we_marked(gm.msgs[50]["msgid"]))
+gm.add(53, spam, "又一封特價", "List-Unsubscribe: <x>\r\n")
+s.process_inbox()
+check("達門檻：新信送達就已讀", gm.msgs[53].get("seen") is True)
+check("達門檻：分類照舊（仍進 @News、移出收件匣）", "@News" in gm.msgs[53]["labels"] and "\\Inbox" not in gm.msgs[53]["labels"])
+check("送達即已讀的信也記錄是「我們標的」", db.we_marked(gm.msgs[53]["msgid"]))
+db.set("auto_read_at", "")
+s.auto_read()
+check("我們送達即已讀的信，不會被誤當成「你讀了」而歸零", db.autoread_count(spam) == 3, db.autoread_count(spam))
+gm.add(54, "other@shop.example", "未達門檻", "List-Unsubscribe: <x>\r\n")
+s.process_inbox()
+check("未達門檻的寄件者照常未讀", not gm.msgs[54].get("seen"))
+gm.add(55, "keep@ok.example", "留收件匣的信", "")
+s.process_inbox()
+db.c.execute("INSERT OR REPLACE INTO autoread_count VALUES('keep@ok.example', 9, '')"); db.c.commit()
+gm.add(56, "keep@ok.example", "又一封留收件匣", "")
+s.process_inbox()
+check("留在收件匣的信，就算計數達標也不自動已讀", not gm.msgs[56].get("seen") and "\\Inbox" in gm.msgs[56]["labels"])
+# 你自己讀了 → 歸零
+gm.add(57, spam, "你點開看了", labels=("@News",)); gm.msgs[57]["age"] = 2; gm.msgs[57]["seen"] = True
+db.set("auto_read_at", "")
+s.auto_read()
+check("你自己讀了他的信 → 計數歸零", db.autoread_count(spam) == 0)
+gm.add(58, spam, "歸零後的新信", "List-Unsubscribe: <x>\r\n")
+s.process_inbox()
+check("歸零後新信不再送達即已讀", not gm.msgs[58].get("seen"))
+s.cfg["auto_read_sender_threshold"] = 0
+db.c.execute("INSERT OR REPLACE INTO autoread_count VALUES(?, 9, '')", (spam,)); db.c.commit()
+gm.add(59, spam, "門檻 0 停用", "List-Unsubscribe: <x>\r\n")
+s.process_inbox()
+check("門檻設 0 = 停用", not gm.msgs[59].get("seen"))
+s.cfg["auto_read_sender_threshold"] = 3
 
 # 關閉每日摘要：digest_time 留空就不傳；手動 digest（force）仍可用
 s.cfg["digest_time"] = ""

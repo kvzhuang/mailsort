@@ -7,6 +7,7 @@
 - **不用 AI、不讀內文**：只看寄件者、主旨、郵件清單標頭；信件內容不離開你的機器
 - **保守**：判斷不了的信留在收件匣；驗證碼、登入通知、資安通知永遠留在收件匣
 - **會學習**：把信拖回收件匣、或手動丟進分類標籤，下次同一個寄件者就照做
+- **自動標已讀**：分類標籤裡超過設定時數沒讀的信自動標已讀；同一個寄件者累積幾次「沒讀就被標已讀」後，他的新信送達就直接已讀（你讀了就歸零）
 - **每日摘要**傳到 Telegram（選用）
 - 只用 Python 標準函式庫（3.11+），沒有額外相依
 
@@ -51,6 +52,8 @@ python3 mailsort.py daemon                # 持續執行（systemd 用）
 python3 mailsort.py digest                # 立刻傳一份摘要
 python3 mailsort.py rule <寄件者或@網域> <inbox|later|news|blackhole|forget>
 python3 mailsort.py rules                 # 列出學到的規則
+python3 mailsort.py autoread              # 列出「沒讀就被自動標已讀」的寄件者計數
+python3 mailsort.py autoread reset <寄件者>  # 把某個寄件者的計數歸零
 ```
 
 工具（`tools/`）：

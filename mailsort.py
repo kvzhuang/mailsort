@@ -15,6 +15,8 @@
   digest           立刻傳一份摘要到 Telegram
   rule <寄件者或@網域> <inbox|later|news|blackhole|forget>   手動設定規則
   rules            列出目前學到的規則
+  autoread         列出「沒讀就被自動標已讀」的寄件者計數
+  autoread reset <寄件者>   把某個寄件者的計數歸零
 """
 import datetime as dt
 import email
@@ -127,8 +129,36 @@ class DB:
         CREATE TABLE IF NOT EXISTS events(     -- 已學過的手動動作，避免重複學習
             key TEXT PRIMARY KEY, at TEXT);
         CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS autoread_count(  -- 寄件者的信被我們自動標已讀（你沒讀）的次數
+            sender TEXT PRIMARY KEY, count INTEGER NOT NULL, updated TEXT);
+        CREATE TABLE IF NOT EXISTS autoread_marked( -- 我們標已讀的信，用來分辨「你讀的」還是「我們標的」
+            msgid TEXT PRIMARY KEY, sender TEXT, how TEXT, at TEXT);
         """)
         self.c.commit()
+
+    # ── 自動已讀計數 ──
+    def autoread_count(self, sender):
+        r = self.c.execute("SELECT count FROM autoread_count WHERE sender=?", (sender,)).fetchone()
+        return r["count"] if r else 0
+
+    def bump_autoread(self, sender):
+        self.c.execute("INSERT INTO autoread_count VALUES(?,1,?) ON CONFLICT(sender) DO UPDATE "
+                       "SET count=count+1, updated=excluded.updated", (sender, now().isoformat()))
+        self.c.commit()
+        return self.autoread_count(sender)
+
+    def reset_autoread(self, sender):
+        n = self.c.execute("DELETE FROM autoread_count WHERE sender=?", (sender,)).rowcount
+        self.c.commit()
+        return n > 0
+
+    def mark_autoread(self, msgid, sender, how):
+        self.c.execute("INSERT OR IGNORE INTO autoread_marked VALUES(?,?,?,?)",
+                       (msgid, sender, how, now().isoformat()))
+        self.c.commit()
+
+    def we_marked(self, msgid):
+        return self.c.execute("SELECT 1 FROM autoread_marked WHERE msgid=?", (msgid,)).fetchone() is not None
 
     def get(self, key, default=None):
         r = self.c.execute("SELECT value FROM state WHERE key=?", (key,)).fetchone()
@@ -411,6 +441,23 @@ class Gmail:
                     old.append(int(uid.group(1)))
         return old
 
+    def seen_newer_than(self, hours):
+        """目前選取的資料夾裡，送達未滿 hours 小時、已經讀過的信的 UID。"""
+        uids = self.search("SEEN", "SINCE", _imap_date(int(hours // 24) + 1))
+        cutoff = time.time() - hours * 3600
+        out = []
+        for i in range(0, len(uids), 500):
+            chunk = ",".join(str(u) for u in uids[i:i + 500])
+            for part in self._ok(*self.imap.uid("FETCH", chunk, "(UID INTERNALDATE)"), "FETCH"):
+                raw = part[0] if isinstance(part, tuple) else part
+                if not isinstance(raw, bytes):
+                    continue
+                uid = re.search(rb"UID (\d+)", raw)
+                when = imaplib.Internaldate2tuple(raw)
+                if uid and when and time.mktime(when) >= cutoff:
+                    out.append(int(uid.group(1)))
+        return out
+
     def mark_seen(self, uids):
         """標成已讀（只改已讀狀態）。"""
         for i in range(0, len(uids), 2000):
@@ -515,6 +562,13 @@ class Sorter:
                 continue
             verdict, reason = classify(m, self.cfg, self.db, self.gm.user)
             if verdict != "inbox":
+                threshold = int(self.cfg.get("auto_read_sender_threshold", 3) or 0)
+                if threshold and m.sender and self.db.autoread_count(m.sender) >= threshold:
+                    # 這個寄件者的信你已經好幾次都沒讀 → 一進來就標已讀（分類照舊）
+                    if not self.dry:
+                        self.gm.mark_seen([m.uid])      # 先在收件匣標已讀，再移走（已讀狀態會跟著信）
+                        self.db.mark_autoread(m.msgid, m.sender, "送達即已讀")
+                    reason += "，送達即已讀"
                 if not self.dry:
                     self.gm.move(m.uid, self.label_for(verdict))
                 self.db.record_move(m.msgid, m.sender, m.subject, verdict, reason, self.dry)
@@ -537,15 +591,31 @@ class Sorter:
         last = self.db.get("auto_read_at")
         if not force and last and (now() - dt.datetime.fromisoformat(last)).total_seconds() < 3600:
             return 0
+        threshold = int(self.cfg.get("auto_read_sender_threshold", 3) or 0)
         total = 0
         for verdict, hours in rules.items():
             label = self.label_for(verdict)
             if not label or not self.gm.has_mailbox(label):
                 continue
             self.gm.select(label, readonly=False)
+            # 1) 你自己讀過的寄件者 → 計數歸零。
+            #    只看送達未滿 hours 小時的已讀信：這段時間我們還不會逾時標已讀，
+            #    所以「已讀、又不是我們在送達時標的」= 你讀的。
+            for m in self.gm.messages(self.gm.seen_newer_than(hours)):
+                if m.msgid and not self.db.we_marked(m.msgid) and self.db.reset_autoread(m.sender):
+                    log(f"{m.sender}：你讀了他的信，自動已讀計數歸零")
+            # 2) 超過時數未讀 → 標已讀，並幫寄件者計數
             old = self.gm.unread_older_than(hours)
             if old:
+                msgs = self.gm.messages(old)
                 self.gm.mark_seen(old)
+                for m in msgs:
+                    if not m.msgid:
+                        continue
+                    self.db.mark_autoread(m.msgid, m.sender, "逾時")
+                    n = self.db.bump_autoread(m.sender)
+                    if threshold and n == threshold:
+                        log(f"{m.sender}：已 {n} 次沒讀就被自動標已讀 → 之後的新信一進來就標已讀")
                 log(f"{label}：{len(old)} 封超過 {hours:g} 小時未讀，已標成已讀")
             total += len(old)
         self.db.set("auto_read_at", now().isoformat())
@@ -697,6 +767,20 @@ def cmd_rules():
     print(f"共 {len(rows)} 條")
 
 
+def cmd_autoread(args, cfg):
+    db = DB()
+    if args[:1] == ["reset"] and len(args) == 2:
+        print("已歸零：" if db.reset_autoread(args[1].lower()) else "原本就沒有計數：", args[1].lower())
+        return
+    threshold = int(cfg.get("auto_read_sender_threshold", 3) or 0)
+    rows = db.c.execute("SELECT * FROM autoread_count ORDER BY count DESC, sender").fetchall()
+    print(f"門檻：{threshold} 次（0 = 停用）。✅ = 已達門檻，新信一進來就標已讀")
+    for r in rows:
+        mark = "✅" if threshold and r["count"] >= threshold else "  "
+        print(f"{mark} {r['count']:3} 次  {r['sender']:40} {r['updated'][:16]}")
+    print(f"共 {len(rows)} 位寄件者")
+
+
 def cmd_daemon(cfg):
     notify = make_notifier(cfg)
     db, gm, auth_failed_at = DB(), None, 0
@@ -750,6 +834,8 @@ def main(argv):
         gm.close()
     elif cmd == "daemon":
         cmd_daemon(cfg)
+    elif cmd == "autoread":
+        cmd_autoread(argv[2:], cfg)
     else:
         print(__doc__)
 

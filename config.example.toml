@@ -22,6 +22,10 @@ digest_time = "08:00"
 # 判斷不了的信放哪裡："inbox"（保守，預設）或 "later"（積極，類似 SaneBox）
 default_verdict = "inbox"
 
+# 同一個寄件者的信，有幾次是「你沒讀、被自動標已讀」之後，他的新信就一進來直接標已讀（分類照舊）
+# 你自己讀了他的信，計數就歸零。0 = 停用
+auto_read_sender_threshold = 3
+
 # 分類標籤裡的未讀信，收到超過幾小時就自動標成已讀（每小時檢查一次；拿掉或設 0 = 不處理）
 # 可用的鍵：later、news、blackhole
 [auto_read]
